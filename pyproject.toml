@@ -1,0 +1,31 @@
+[project]
+name = "diploma-thesis"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = [
+    "datasets>=5.2.0",
+    "evalplus==0.3.1",
+    "lm-eval[ifeval]==0.4.13",
+    "peft>=0.22.0",
+    "pyyaml>=6.0.4",
+    "trl>=1.19.0",
+    "typer>=0.29.2",
+]
+
+[tool.uv]
+package = false
+
+[dependency-groups]
+dev = [
+    "ruff>=0.17.6",
+]
+
+[tool.ruff]
+line-length = 88
+target-version = "py312"
+# makes src.*, utils and generate_config first-party for import sorting
+src = [".", "scripts"]
+
+[tool.ruff.lint]
+# import sorting, which `ruff format` alone doesn't do
+extend-select = ["I"]

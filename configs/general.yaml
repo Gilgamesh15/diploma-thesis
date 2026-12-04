@@ -1,0 +1,10 @@
+model_id: meta-llama/Llama-3.2-1B-Instruct
+quantize: false
+dataset: oasst1
+test_fraction: 0.1
+split_seed: 42
+seed: 1
+data_seed: 1
+synthetic_fraction: 0.0 # share of generation 0's answers replaced by base-model answers
+generations: 0 # recursive generations after generation 0, each trained only on its predecessor's answers
+evaluations: [perplexity, diversity, ifeval]
