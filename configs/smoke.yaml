@@ -3,9 +3,10 @@ quantize: false
 dataset: oasst1
 test_fraction: 0.1
 split_seed: 42
-train_limit: 32 # smoke run: first 32 train rows; drop the key to train on everything
+train_size: 32 # smoke run: first 32 train rows
 seed: 1
 data_seed: 1
+subsample_seed: 1001
 synthetic_fraction: 0.0 # share of generation 0's answers replaced by base-model answers
-generations: 0 # recursive generations after generation 0, each trained only on its predecessor's answers
+generations: 0 # recursive generations after generation 0; a recursion config's regime says what each trains on
 evaluations: [perplexity]

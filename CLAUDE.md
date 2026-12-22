@@ -34,7 +34,7 @@ finds it overcomplicated: use it as a source of facts and decisions, never copy 
   `message_id`, `parent_id`, `message_tree_id`, `text`, `role` + filter columns. Split train/test
   by `message_tree_id`.
 - LoRA: r=16, alpha=32, dropout 0.05, q/k/v/o/gate/up/down, lr 2e-4, cosine, 10% warmup, 3 epochs,
-  `assistant_only_loss=True`, pad token `<|finetune_right_pad_id|>` (not eos), chat template date
+  loss on the final answer only (TRL prompt/completion rows, `completion_only_loss=True`), pad token `<|finetune_right_pad_id|>` (not eos), chat template date
   pinned to "26 Jul 2024".
 - Hard constraint: every result folder holds the exact config that produced it. Configs are YAML,
   loaded in one module (`src/config.py`).

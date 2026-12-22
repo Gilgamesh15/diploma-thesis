@@ -3,40 +3,70 @@ import sys
 from pathlib import Path
 from typing import Any
 
-import torch
 from datasets import Dataset
-from transformers import AutoModelForCausalLM, AutoTokenizer, PreTrainedTokenizerBase
+from transformers import AutoTokenizer, PreTrainedTokenizerBase
 
 from src.config import load_yaml
-from src.data.base import Thread
+from src.data.base import Thread, to_prompt_completion
 from src.data.registry import DATASETS
-from src.data.synthetic import pick, replace_answers, synthesize
+from src.data.synthetic import pick, replace_answers, subsample, synthesize
 from src.data.utils import split
 from src.eval.registry import EVALUATIONS
-from src.train.train_lora import load_lora, save_lora, train_lora
-from src.utils import device, first, write_jsonl
+from src.train.train_lora import load_base, load_lora, save_lora, train_lora
+from src.utils import append_jsonl, drop_partial_line, first, read_jsonl, write_jsonl
+
+RESULTS_DIR = Path("results")
+# a recursion run continues from another run's generation 0, so both must have trained on the same rows
+SHARED_WITH_GEN_0_RUN = (
+    "model_id",
+    "quantize",
+    "dataset",
+    "test_fraction",
+    "split_seed",
+    "train_size",
+    "seed",
+    "data_seed",
+)
 
 
 def main(config_path: Path) -> None:
     cfg = load_yaml(config_path)
-    run_dir = Path("results") / config_path.stem
+    run_dir = RESULTS_DIR / config_path.stem
     run_dir.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(config_path, run_dir / "config.yaml")
 
     rows = DATASETS[cfg["dataset"]]().load()
     test_rows, train_rows = split(rows, cfg["test_fraction"], cfg["split_seed"])
-    if "train_limit" in cfg:
-        train_rows = first(train_rows, cfg["train_limit"])
+    train_rows = first(train_rows, cfg["train_size"])
     test = Dataset.from_list(test_rows)
     tok = AutoTokenizer.from_pretrained(cfg["model_id"])
 
-    for k in range(cfg["generations"] + 1):
+    if "gen_0_run" in cfg:
+        _check_gen_0_run(cfg)
+    for k in range(1 if "gen_0_run" in cfg else 0, cfg["generations"] + 1):
         gen_dir = run_dir / f"gen_{k}"
         gen_dir.mkdir(exist_ok=True)
         answers = _synthetic_answers(k, train_rows, run_dir, tok, cfg)
-        write_jsonl(gen_dir / "synthetic.jsonl", answers)
-        train = replace_answers(train_rows, {a["id"]: a["response"] for a in answers})
-        _train_and_evaluate(Dataset.from_list(train), test, gen_dir, tok, cfg)
+        train = _training_threads(k, train_rows, answers, run_dir, cfg)
+        _train_and_evaluate(train, test, gen_dir, tok, cfg)
+
+
+def _adapter_dir(run_dir: Path, k: int, cfg: dict[str, Any]) -> Path:
+    if k == 0 and "gen_0_run" in cfg:
+        return RESULTS_DIR / cfg["gen_0_run"] / "gen_0" / "adapter"
+    return run_dir / f"gen_{k}" / "adapter"
+
+
+def _check_gen_0_run(cfg: dict[str, Any]) -> None:
+    gen_0_run_dir = RESULTS_DIR / cfg["gen_0_run"]
+    if not (gen_0_run_dir / "gen_0" / "adapter").exists():
+        raise FileNotFoundError(
+            f"{gen_0_run_dir}/gen_0/adapter is missing: run {cfg['gen_0_run']} first"
+        )
+    gen_0_cfg = load_yaml(gen_0_run_dir / "config.yaml")
+    differing = [k for k in SHARED_WITH_GEN_0_RUN if gen_0_cfg.get(k) != cfg[k]]
+    if differing:
+        raise ValueError(f"{cfg['gen_0_run']} differs from this run in {differing}")
 
 
 def _synthetic_answers(
@@ -46,42 +76,85 @@ def _synthetic_answers(
     tok: PreTrainedTokenizerBase,
     cfg: dict[str, Any],
 ) -> list[dict[str, Any]]:
+    path = run_dir / f"gen_{k}" / "synthetic.jsonl"
+    if path.exists():
+        return read_jsonl(path)
+
     # generation 0 swaps a fraction of the organic answers for the base model's; every later one learns only from its predecessor
-    if k == 0:
-        prompts = pick(train_rows, cfg["synthetic_fraction"], cfg["data_seed"])
-        if not prompts:
-            return []
-        generator = AutoModelForCausalLM.from_pretrained(
-            cfg["model_id"], dtype=torch.bfloat16
+    prompts = (
+        pick(train_rows, cfg["synthetic_fraction"], cfg["subsample_seed"])
+        if k == 0
+        else train_rows
+    )
+    partial = path.with_name("synthetic.partial.jsonl")
+    partial.touch()
+    drop_partial_line(partial)
+    done = read_jsonl(partial)
+    if [a["id"] for a in done] != [t["id"] for t in prompts[: len(done)]]:
+        raise ValueError(f"{partial} was written for other prompts; delete it")
+
+    if len(done) < len(prompts):
+        generator = (
+            load_base(cfg["model_id"], cfg["quantize"])
+            if k == 0
+            else load_lora(_adapter_dir(run_dir, k - 1, cfg), cfg["quantize"])
         )
-    else:
-        prompts = train_rows
-        generator = load_lora(run_dir / f"gen_{k - 1}" / "adapter")
-    return list(synthesize(generator.to(device()).eval(), tok, prompts, cfg["seed"]))
+        append_jsonl(
+            partial,
+            synthesize(generator.eval(), tok, prompts, cfg["seed"], start=len(done)),
+        )
+    partial.rename(path)
+    return read_jsonl(path)
+
+
+def _training_threads(
+    k: int,
+    train_rows: list[Thread],
+    answers: list[dict[str, Any]],
+    run_dir: Path,
+    cfg: dict[str, Any],
+) -> list[Thread]:
+    def answered(records: list[dict[str, Any]]) -> list[Thread]:
+        return replace_answers(train_rows, {a["id"]: a["response"] for a in records})
+
+    if k == 0 or cfg["regime"] == "replace":
+        return answered(answers)
+    # accumulate: the organic rows and every generation's answers so far, cut back to the organic size
+    earlier = [
+        read_jsonl(run_dir / f"gen_{j}" / "synthetic.jsonl") for j in range(1, k)
+    ]
+    pool = train_rows + [
+        t for records in [*earlier, answers] for t in answered(records)
+    ]
+    return subsample(pool, len(train_rows), f"{cfg['subsample_seed']}-{k}")
 
 
 def _train_and_evaluate(
-    train: Dataset,
+    train: list[Thread],
     test: Dataset,
     gen_dir: Path,
     tok: PreTrainedTokenizerBase,
     cfg: dict[str, Any],
 ) -> None:
-    model = train_lora(
-        train,
-        cfg["seed"],
-        cfg["data_seed"],
-        gen_dir / "checkpoints",
-        cfg["model_id"],
-        cfg["quantize"],
-    )
-    adapter_dir = gen_dir / "adapter"
-    save_lora(model, adapter_dir)
+    adapter = gen_dir / "adapter"
+    if not adapter.exists():
+        model = train_lora(
+            Dataset.from_list([to_prompt_completion(t) for t in train]),
+            cfg["seed"],
+            cfg["data_seed"],
+            gen_dir / "checkpoints",
+            cfg["model_id"],
+            cfg["quantize"],
+        )
+        save_lora(model, adapter)
 
-    lora = load_lora(adapter_dir).to(device()).eval()
     raw_dir = gen_dir / "raw"
     raw_dir.mkdir(exist_ok=True)
-    for name in cfg["evaluations"]:
+    pending = [n for n in cfg["evaluations"] if not (raw_dir / f"{n}.jsonl").exists()]
+    if not pending:
+        return
+    lora = load_lora(adapter, cfg["quantize"]).eval()
+    for name in pending:
         write_jsonl(raw_dir / f"{name}.jsonl", EVALUATIONS[name].run(lora, tok, test))
 
 

@@ -16,9 +16,31 @@ def device() -> str:
 
 
 def write_jsonl(path: Path, records: Iterable[dict[str, Any]]) -> None:
-    with path.open("w") as f:
+    # written aside and renamed, so an existing file is always a complete one
+    partial = path.with_suffix(".tmp")
+    with partial.open("w") as f:
         for record in records:
             f.write(json.dumps(record) + "\n")
+    partial.rename(path)
+
+
+def append_jsonl(path: Path, records: Iterable[dict[str, Any]]) -> None:
+    """Each record is on disk as soon as it is made, so a crash loses at most the one being written."""
+    with path.open("a") as f:
+        for record in records:
+            f.write(json.dumps(record) + "\n")
+            f.flush()
+
+
+def read_jsonl(path: Path) -> list[dict[str, Any]]:
+    with path.open() as f:
+        return [json.loads(line) for line in f]
+
+
+def drop_partial_line(path: Path) -> None:
+    """Cut a line a crash left half-written, so appending continues on a fresh line."""
+    lines = path.read_text().splitlines(keepends=True)
+    path.write_text("".join(line for line in lines if line.endswith("\n")))
 
 
 def pipe(*fns: Callable[[Any], Any]) -> Callable[[Any], Any]:

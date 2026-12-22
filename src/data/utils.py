@@ -1,4 +1,3 @@
-import itertools
 import random
 from collections.abc import Callable, Hashable, Iterator
 
@@ -22,7 +21,3 @@ def walk[T](start: T, step: Callable[[T], T | None]) -> Iterator[T]:
     while node is not None:
         yield node
         node = step(node)
-
-
-def flatten[K: Hashable, T](groups: dict[K, list[T]]) -> list[T]:
-    return list(itertools.chain.from_iterable(groups.values()))

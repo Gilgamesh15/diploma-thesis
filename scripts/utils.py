@@ -17,6 +17,13 @@ class Task(StrEnum):
     CODE = "code"
 
 
+class Regime(StrEnum):
+    # each generation trains only on its predecessor's answers
+    REPLACE = "replace"
+    # each generation trains on the organic rows and all answers so far, subsampled to the organic size
+    ACCUMULATE = "accumulate"
+
+
 # every setting comes from the sourced .env; its flag overrides it
 ModelId = Annotated[
     str, typer.Option(envvar="MODEL_ID", help="Hugging Face id of the base model")
@@ -34,6 +41,12 @@ TestFraction = Annotated[
 ]
 SplitSeed = Annotated[
     int, typer.Option(envvar="SPLIT_SEED", help="seed of the train/test split")
+]
+TrainSize = Annotated[
+    int,
+    typer.Option(
+        envvar="TRAIN_SIZE", min=1, help="most training rows any one adapter gets"
+    ),
 ]
 GeneralDataset = Annotated[str, typer.Option(envvar="GENERAL_DATASET")]
 CodeDataset = Annotated[str, typer.Option(envvar="CODE_DATASET")]
@@ -74,6 +87,14 @@ def is_dict(value: Any) -> bool:
     return isinstance(value, dict)
 
 
+def is_regime(value: Any) -> bool:
+    return value in set(Regime)
+
+
+def is_recursive(config: Config) -> bool:
+    return config.get("generations", 0) > 0
+
+
 def is_valid_config_shape(config: Any) -> bool:
     return is_dict(config) and all(
         (
@@ -82,42 +103,84 @@ def is_valid_config_shape(config: Any) -> bool:
             has_key(config, "dataset") and is_str(config["dataset"]),
             has_key(config, "test_fraction") and is_number(config["test_fraction"]),
             has_key(config, "split_seed") and is_int(config["split_seed"]),
+            has_key(config, "train_size") and is_int(config["train_size"]),
             has_key(config, "seed") and is_int(config["seed"]),
             has_key(config, "data_seed") and is_int(config["data_seed"]),
+            has_key(config, "subsample_seed") and is_int(config["subsample_seed"]),
             has_key(config, "synthetic_fraction")
             and is_number(config["synthetic_fraction"]),
             has_key(config, "generations") and is_int(config["generations"]),
             has_key(config, "evaluations") and is_list(config["evaluations"]),
+            not is_recursive(config)
+            or (has_key(config, "regime") and is_regime(config["regime"])),
+            not has_key(config, "gen_0_run") or is_str(config["gen_0_run"]),
         )
     )
 
 
-def get_config_name(task: Task, percent: int, generations: int, seed: int) -> str:
-    return f"{task}-f{percent}-g{generations}-s{seed}.yaml"
+def get_config_name(task: Task, percent: int, seed: int) -> str:
+    return f"{task}-f{percent}-g0-s{seed}.yaml"
 
 
-def get_config_dict(
-    percent: int,
-    generations: int,
-    seed: int,
-    dataset: str,
-    evaluations: list[str],
+# "recursion" sorts after "f", so a run in name order trains each gen_0_run before the recursions on it
+def get_recursion_config_name(
+    task: Task, regime: Regime, generations: int, seed: int
+) -> str:
+    return f"{task}-recursion-{regime}-g{generations}-s{seed}.yaml"
+
+
+def get_shared_settings(
     model_id: str,
     quantize: bool,
     test_fraction: float,
     split_seed: int,
+    train_size: int,
 ) -> Config:
+    """The settings every run of the experiment has in common."""
     return {
         "model_id": model_id,
         "quantize": quantize,
-        "dataset": dataset,
         "test_fraction": test_fraction,
         "split_seed": split_seed,
+        "train_size": train_size,
+    }
+
+
+def get_config_dict(
+    percent: int,
+    seed: int,
+    dataset: str,
+    evaluations: list[str],
+    shared: Config,
+) -> Config:
+    return {
+        **shared,
+        "dataset": dataset,
         "seed": seed,
         "data_seed": seed,
+        # the mixture-subsample seed is derived as 1000 + seed (../docs/experimental-design.md:41)
+        "subsample_seed": 1000 + seed,
         "synthetic_fraction": percent / 100,
-        "generations": generations,
+        "generations": 0,
         "evaluations": evaluations,
+    }
+
+
+def get_recursion_config_dict(
+    task: Task,
+    regime: Regime,
+    generations: int,
+    seed: int,
+    dataset: str,
+    evaluations: list[str],
+    shared: Config,
+) -> Config:
+    """A run whose generation 0 is the f0 run of the same task and seed."""
+    return {
+        **get_config_dict(0, seed, dataset, evaluations, shared),
+        "generations": generations,
+        "regime": str(regime),
+        "gen_0_run": Path(get_config_name(task, 0, seed)).stem,
     }
 
 
@@ -134,19 +197,24 @@ def task_settings(
     }
 
 
-def runs(
-    tasks: list[Task], seeds: list[int], percentages: list[int], generations: int
-) -> Iterator[tuple[Task, int, int, int]]:
-    """Every run as (task, percent, generations, seed)."""
+def dose_runs(
+    tasks: list[Task], seeds: list[int], percentages: list[int]
+) -> Iterator[tuple[Task, int, int]]:
+    """Every one-generation run as (task, percent, seed)."""
     for task in tasks:
         for percent in percentages:
             for seed in seeds:
-                yield task, percent, 0, seed
+                yield task, percent, seed
 
-    # one run trains and evaluates every generation from 0 to generations
+
+def recursion_runs(
+    tasks: list[Task], seeds: list[int], regimes: list[Regime]
+) -> Iterator[tuple[Task, Regime, int]]:
+    """Every recursion run as (task, regime, seed)."""
     for task in tasks:
-        for seed in seeds:
-            yield task, 0, generations, seed
+        for regime in regimes:
+            for seed in seeds:
+                yield task, regime, seed
 
 
 def dir_entries(directory: Path) -> list[Path]:

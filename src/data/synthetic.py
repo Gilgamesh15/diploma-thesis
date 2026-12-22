@@ -17,15 +17,21 @@ def pick(threads: list[Thread], fraction: float, seed: int) -> list[Thread]:
     return shuffled[: round(fraction * len(threads))]
 
 
+def subsample(threads: list[Thread], n: int, seed: str) -> list[Thread]:
+    return random.Random(seed).sample(threads, n)
+
+
 def synthesize(
     model: PeftModel | PreTrainedModel,
     tok: PreTrainedTokenizerBase,
     threads: list[Thread],
     seed: int,
+    start: int = 0,
     max_new_tokens: int = 1024,
 ) -> Iterator[dict[str, Any]]:
-    """One raw-distribution answer per thread, written for the thread's own prompt."""
-    for i, thread in enumerate(threads):
+    """One raw-distribution answer per thread from start on, written for the thread's own prompt."""
+    # each answer's seed depends only on its index, so a resumed run samples what an uninterrupted one would
+    for i, thread in enumerate(threads[start:], start):
         torch.manual_seed(seed + i)
         ids = generate(
             model,

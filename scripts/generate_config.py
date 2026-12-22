@@ -13,11 +13,16 @@ from utils import (
     GeneralEvaluations,
     ModelId,
     Quantize,
+    Regime,
     SplitSeed,
     Task,
     TestFraction,
+    TrainSize,
     get_config_dict,
     get_config_name,
+    get_recursion_config_dict,
+    get_recursion_config_name,
+    get_shared_settings,
     task_settings,
 )
 
@@ -32,12 +37,23 @@ def main(
             envvar="PERCENT", min=0, max=100, help="synthetic share, 0 to 100"
         ),
     ],
-    generations: Annotated[int, typer.Option(envvar="GENERATIONS")],
+    generations: Annotated[
+        int,
+        typer.Option(
+            envvar="GENERATIONS",
+            min=0,
+            help="0 for a one-generation run; above 0, a recursion run on the f0 run",
+        ),
+    ],
     seed: Annotated[int, typer.Option(envvar="SEED")],
+    regime: Annotated[
+        Regime, typer.Option(envvar="REGIME", help="used only when generations > 0")
+    ],
     model_id: ModelId,
     quantize: Quantize,
     test_fraction: TestFraction,
     split_seed: SplitSeed,
+    train_size: TrainSize,
     general_dataset: GeneralDataset,
     code_dataset: CodeDataset,
     general_evaluations: GeneralEvaluations,
@@ -53,10 +69,20 @@ def main(
 ) -> None:
     """Write the config for one run; an existing file is overwritten only if you agree."""
     logging.basicConfig(level=logging.INFO, format="%(message)s")
+    # a recursion run's generation 0 is the f0 run, so it has no synthetic share of its own
+    if generations > 0 and percent != 0:
+        raise typer.BadParameter(
+            "must be 0 when generations > 0", param_hint="--percent"
+        )
 
     directory = BIN_DIR if bin else CONFIGS_DIR
     directory.mkdir(parents=True, exist_ok=True)
-    path = directory / get_config_name(task, percent, generations, seed)
+    name = (
+        get_recursion_config_name(task, regime, generations, seed)
+        if generations > 0
+        else get_config_name(task, percent, seed)
+    )
+    path = directory / name
     # with no input to answer, confirm aborts, so the file is kept
     if path.exists():
         typer.confirm(f"{path} exists. Overwrite it?", abort=True)
@@ -64,16 +90,15 @@ def main(
     dataset, evaluations = task_settings(
         general_dataset, code_dataset, general_evaluations, code_evaluations
     )[task]
-    config = get_config_dict(
-        percent,
-        generations,
-        seed,
-        dataset,
-        evaluations,
-        model_id,
-        quantize,
-        test_fraction,
-        split_seed,
+    shared = get_shared_settings(
+        model_id, quantize, test_fraction, split_seed, train_size
+    )
+    config = (
+        get_recursion_config_dict(
+            task, regime, generations, seed, dataset, evaluations, shared
+        )
+        if generations > 0
+        else get_config_dict(percent, seed, dataset, evaluations, shared)
     )
     path.write_text(yaml.safe_dump(config))
     log.info("wrote %s", path)
