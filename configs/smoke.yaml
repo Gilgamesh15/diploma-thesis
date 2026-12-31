@@ -1,6 +1,6 @@
 model_id: meta-llama/Llama-3.2-1B-Instruct
 quantize: false
-dataset: oasst1
+dataset: dolly
 test_fraction: 0.1
 split_seed: 42
 train_size: 32 # smoke run: first 32 train rows

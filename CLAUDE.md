@@ -28,11 +28,11 @@ finds it overcomplicated: use it as a source of facts and decisions, never copy 
 - Model: `meta-llama/Llama-3.2-3B-Instruct`; on the Mac use 1B Instruct, no quantization. Gated,
   so it needs `HF_TOKEN`.
 - Training: HF `peft` + `trl` `SFTTrainer`. Unsloth and mlx-lm were rejected (`../docs/decisions.md`).
-- Data (general task): `OpenAssistant/oasst1`; `oasst2` only as a top-up if there are fewer than
-  11k examples. Load with HF `datasets` (pandas fine for exploring). Filter: `lang=en`,
-  `role=assistant`, `rank=0`, `review_result=True`, `deleted=False`. Needed columns:
-  `message_id`, `parent_id`, `message_tree_id`, `text`, `role` + filter columns. Split train/test
-  by `message_tree_id`.
+- Data (general task): `databricks/databricks-dolly-15k`, single-turn and human-written, no
+  length filter; the user turn is `instruction` plus `context` when present. Replaced oasst1
+  because its multi-turn threads stop matching once the answers are regenerated, and the collapse
+  papers train on single-turn data; twin study: Schaffelder & Gatt (`../docs/research/literature.md:728`).
+  Split train/test by row.
 - LoRA: r=16, alpha=32, dropout 0.05, q/k/v/o/gate/up/down, lr 2e-4, cosine, 10% warmup, 3 epochs,
   loss on the final answer only (TRL prompt/completion rows, `completion_only_loss=True`), pad token `<|finetune_right_pad_id|>` (not eos), chat template date
   pinned to "26 Jul 2024".
@@ -46,7 +46,7 @@ finds it overcomplicated: use it as a source of facts and decisions, never copy 
 - Run: `source .venv/bin/activate` then `python ...`, or `uv run python ...`.
 - `uv init` inside this repo attaches the project to the parent workspace: use `--no-workspace`.
 - Token: `HF_TOKEN` in a git-ignored `.env` (`uv run --env-file .env ...`), or `hf auth login`.
-- Code so far: `src/train/train_lora.py` (loads oasst1). Planned: `notebooks/explore_oasst1.ipynb`.
+- Code so far: `main.py` (the run), dataset adapters in `src/data/` (`dolly.py`, `code_search_net.py`).
 
 ## GPU machine (`ssh gpu`)
 
