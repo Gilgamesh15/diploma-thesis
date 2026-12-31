@@ -23,7 +23,16 @@ def train_lora(
     output_dir: Path,
     model_id: str,
     quantize: bool,
+    batch_size: int,
+    gradient_accumulation_steps: int,
 ) -> PreTrainedModel:
+    # the split is set per machine, but the effective batch of 16 is part of the recipe
+    if batch_size * gradient_accumulation_steps != 16:
+        raise ValueError(
+            f"batch_size * gradient_accumulation_steps must be 16, "
+            f"got {batch_size} * {gradient_accumulation_steps}"
+        )
+
     # SFTTrainer attaches the LoRA weights before Trainer seeds itself, so seed here for a reproducible init
     set_seed(seed)
 
@@ -49,8 +58,6 @@ def train_lora(
     )
 
     num_train_epochs = 3
-    batch_size = 1
-    gradient_accumulation_steps = 16
     effective_batch_size = batch_size * gradient_accumulation_steps
     max_steps = math.ceil(len(train_dataset) / effective_batch_size) * num_train_epochs
 

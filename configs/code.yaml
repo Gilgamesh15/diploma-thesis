@@ -4,6 +4,8 @@ dataset: code_search_net
 test_fraction: 0.1
 split_seed: 42
 train_size: 3288
+batch_size: 4
+gradient_accumulation_steps: 4
 seed: 1
 data_seed: 1
 subsample_seed: 1001

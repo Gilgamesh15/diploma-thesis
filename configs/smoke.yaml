@@ -4,6 +4,8 @@ dataset: dolly
 test_fraction: 0.1
 split_seed: 42
 train_size: 32 # smoke run: first 32 train rows
+batch_size: 4
+gradient_accumulation_steps: 4
 seed: 1
 data_seed: 1
 subsample_seed: 1001
