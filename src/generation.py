@@ -19,18 +19,40 @@ def prompt_ids(tok: PreTrainedTokenizerBase, thread: Thread) -> list[int]:
 
 def generate(
     model: PeftModel | PreTrainedModel,
-    prompt_ids: list[int],
+    tok: PreTrainedTokenizerBase,
+    prompts: list[list[int]],
     max_new_tokens: int,
     **sampling: Any,
-) -> list[int]:
-    """The ids the model appends to the prompt."""
+) -> list[list[int]]:
+    """The ids the model appends to each prompt, up to and including the first stop id."""
+    input_ids, attention_mask = _left_padded(prompts, tok.pad_token_id)
     with torch.no_grad():
         out = model.generate(
-            input_ids=torch.tensor([prompt_ids], device=model.device),
+            input_ids=torch.tensor(input_ids, device=model.device),
+            attention_mask=torch.tensor(attention_mask, device=model.device),
+            pad_token_id=tok.pad_token_id,
             max_new_tokens=max_new_tokens,
             **sampling,
         )
-    return out[0, len(prompt_ids) :].tolist()
+    return [_until_stop(row, model) for row in out[:, len(input_ids[0]) :].tolist()]
+
+
+def _left_padded(
+    prompts: list[list[int]], pad_id: int
+) -> tuple[list[list[int]], list[list[int]]]:
+    """The prompts padded to one width, and the attention mask that hides the padding."""
+    width = max(len(p) for p in prompts)
+    # a decoder-only model continues from the last position, so the padding goes on the left
+    ids = [[pad_id] * (width - len(p)) + p for p in prompts]
+    mask = [[0] * (width - len(p)) + [1] * len(p) for p in prompts]
+    return ids, mask
+
+
+def _until_stop(ids: list[int], model: PeftModel | PreTrainedModel) -> list[int]:
+    # a row that stopped early is filled with pad ids until the longest row in its batch stops
+    stops = _stop_ids(model)
+    end = next((i + 1 for i, t in enumerate(ids) if t in stops), len(ids))
+    return ids[:end]
 
 
 def ends_with_stop(ids: list[int], model: PeftModel | PreTrainedModel) -> bool:

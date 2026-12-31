@@ -14,7 +14,7 @@ from transformers import PreTrainedTokenizerBase
 
 from src.data.base import CHAT_TEMPLATE_KWARGS
 from src.generation import generate
-from src.utils import only, write_jsonl
+from src.utils import chunks, only, write_jsonl
 
 # keyed by the dataset name evalplus.evaluate takes
 _PROBLEMS: dict[str, Callable[[], dict[str, dict[str, Any]]]] = {
@@ -40,23 +40,26 @@ class Evalplus:
         return f"{self.dataset}_plus"
 
     def run(
-        self, model: PeftModel, tok: PreTrainedTokenizerBase, test: Dataset
+        self,
+        model: PeftModel,
+        tok: PreTrainedTokenizerBase,
+        test: Dataset,
+        batch_size: int,
     ) -> Iterator[dict[str, Any]]:
         problems = _PROBLEMS[self.dataset]()
-        responses = {
-            task_id: _solve(
-                model,
-                tok,
-                _prompt_ids(
-                    tok,
-                    self.instruction_prefix,
-                    self.response_prefix,
-                    problem["prompt"],
-                ),
-                self.max_new_tokens,
+        prompts = [
+            _prompt_ids(
+                tok, self.instruction_prefix, self.response_prefix, problem["prompt"]
             )
-            for task_id, problem in problems.items()
-        }
+            for problem in problems.values()
+        ]
+        responses = dict(
+            zip(
+                problems,
+                _solve_all(model, tok, prompts, batch_size, self.max_new_tokens),
+                strict=True,
+            )
+        )
         solutions = {
             task_id: sanitize(responses[task_id], problem["entry_point"])
             for task_id, problem in problems.items()
@@ -72,14 +75,28 @@ class Evalplus:
             }
 
 
+def _solve_all(
+    model: PeftModel,
+    tok: PreTrainedTokenizerBase,
+    prompts: list[list[int]],
+    batch_size: int,
+    max_new_tokens: int,
+) -> list[str]:
+    return [
+        answer
+        for _, batch in chunks(prompts, batch_size)
+        for answer in _solve(model, tok, batch, max_new_tokens)
+    ]
+
+
 def _solve(
     model: PeftModel,
     tok: PreTrainedTokenizerBase,
-    prompt_ids: list[int],
+    prompts: list[list[int]],
     max_new_tokens: int,
-) -> str:
-    ids = generate(model, prompt_ids, max_new_tokens, do_sample=False)
-    return tok.decode(ids, skip_special_tokens=True)
+) -> list[str]:
+    answers = generate(model, tok, prompts, max_new_tokens, do_sample=False)
+    return [tok.decode(ids, skip_special_tokens=True) for ids in answers]
 
 
 def _prompt_ids(

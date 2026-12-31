@@ -13,6 +13,7 @@ from utils import (
     CodeEvaluations,
     GeneralDataset,
     GeneralEvaluations,
+    GenerationBatchSize,
     GradientAccumulationSteps,
     ModelId,
     Quantize,
@@ -47,6 +48,7 @@ def main(
     train_size: TrainSize,
     batch_size: BatchSize,
     gradient_accumulation_steps: GradientAccumulationSteps,
+    generation_batch_size: GenerationBatchSize,
     general_dataset: GeneralDataset,
     code_dataset: CodeDataset,
     general_evaluations: GeneralEvaluations,
@@ -90,6 +92,7 @@ def main(
         train_size,
         batch_size,
         gradient_accumulation_steps,
+        generation_batch_size,
     )
     written = 0
     for run_task, run_percent, run_seed in dose_runs(task, seed, percent):

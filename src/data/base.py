@@ -10,6 +10,8 @@ class Message(TypedDict):
 # the Llama 3 chat template injects today's date unless pinned
 CHAT_TEMPLATE_KWARGS = {"date_string": "26 Jul 2024"}
 
+PAD_TOKEN = "<|finetune_right_pad_id|>"
+
 
 class Thread(TypedDict):
     id: str

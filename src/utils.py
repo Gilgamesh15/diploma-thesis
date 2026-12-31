@@ -1,5 +1,6 @@
+import gc
 import json
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
 from pathlib import Path
 from typing import Any
 
@@ -23,11 +24,11 @@ def write_jsonl(path: Path, records: Iterable[dict[str, Any]]) -> None:
     partial.rename(path)
 
 
-def append_jsonl(path: Path, records: Iterable[dict[str, Any]]) -> None:
-    """Each record is on disk as soon as it is made, so a crash loses at most the one being written."""
+def append_jsonl(path: Path, groups: Iterable[list[dict[str, Any]]]) -> None:
+    """Each group of records is on disk as soon as it is made, in one write, so a crash loses at most the one being written."""
     with path.open("a") as f:
-        for record in records:
-            f.write(json.dumps(record) + "\n")
+        for group in groups:
+            f.write("".join(json.dumps(record) + "\n" for record in group))
             f.flush()
 
 
@@ -44,6 +45,20 @@ def drop_partial_line(path: Path) -> None:
 
 def first[T](items: list[T], n: int = 1) -> list[T]:
     return items[:n]
+
+
+def free_gpu_memory() -> None:
+    # unreferenced tensors keep their memory until collected, and freed memory stays cached by torch
+    gc.collect()
+    torch.cuda.empty_cache()
+
+
+def chunks[T](
+    items: list[T], size: int, start: int = 0
+) -> Iterator[tuple[int, list[T]]]:
+    """Consecutive pieces of size items from start on, each with the index of its first item."""
+    for k in range(start, len(items), size):
+        yield k, items[k : k + size]
 
 
 def only[T](items: list[T]) -> T | None:

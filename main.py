@@ -7,13 +7,20 @@ from datasets import Dataset
 from transformers import AutoTokenizer, PreTrainedTokenizerBase
 
 from src.config import load_yaml
-from src.data.base import Thread, to_prompt_completion
+from src.data.base import PAD_TOKEN, Thread, to_prompt_completion
 from src.data.registry import DATASETS
 from src.data.synthetic import pick, replace_answers, subsample, synthesize
 from src.data.utils import split
 from src.eval.registry import EVALUATIONS
 from src.train.train_lora import load_base, load_lora, save_lora, train_lora
-from src.utils import append_jsonl, drop_partial_line, first, read_jsonl, write_jsonl
+from src.utils import (
+    append_jsonl,
+    drop_partial_line,
+    first,
+    free_gpu_memory,
+    read_jsonl,
+    write_jsonl,
+)
 
 RESULTS_DIR = Path("results")
 # a recursion run continues from another run's generation 0, so both must have trained on the same rows
@@ -28,6 +35,7 @@ SHARED_WITH_GEN_0_RUN = (
     "data_seed",
     "batch_size",
     "gradient_accumulation_steps",
+    "generation_batch_size",
 )
 
 
@@ -42,6 +50,7 @@ def main(config_path: Path) -> None:
     train_rows = first(train_rows, cfg["train_size"])
     test = Dataset.from_list(test_rows)
     tok = AutoTokenizer.from_pretrained(cfg["model_id"])
+    tok.pad_token = PAD_TOKEN
 
     if "gen_0_run" in cfg:
         _check_gen_0_run(cfg)
@@ -103,7 +112,14 @@ def _synthetic_answers(
         )
         append_jsonl(
             partial,
-            synthesize(generator.eval(), tok, prompts, cfg["seed"], start=len(done)),
+            synthesize(
+                generator.eval(),
+                tok,
+                prompts,
+                cfg["seed"],
+                cfg["generation_batch_size"],
+                start=len(done),
+            ),
         )
     partial.rename(path)
     return read_jsonl(path)
@@ -151,6 +167,9 @@ def _train_and_evaluate(
             cfg["gradient_accumulation_steps"],
         )
         save_lora(model, adapter)
+        # model stays referenced until this function returns, so it would sit on the GPU through every evaluation below
+        del model
+        free_gpu_memory()
 
     raw_dir = gen_dir / "raw"
     raw_dir.mkdir(exist_ok=True)
@@ -159,7 +178,10 @@ def _train_and_evaluate(
         return
     lora = load_lora(adapter, cfg["quantize"]).eval()
     for name in pending:
-        write_jsonl(raw_dir / f"{name}.jsonl", EVALUATIONS[name].run(lora, tok, test))
+        write_jsonl(
+            raw_dir / f"{name}.jsonl",
+            EVALUATIONS[name].run(lora, tok, test, cfg["generation_batch_size"]),
+        )
 
 
 # dataloader workers are spawned processes on macOS and re-import this file, so it must not run on import

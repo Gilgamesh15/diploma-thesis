@@ -19,7 +19,11 @@ class Perplexity:
     name: ClassVar[str] = "perplexity"
 
     def run(
-        self, model: PeftModel, tok: PreTrainedTokenizerBase, test: Dataset
+        self,
+        model: PeftModel,
+        tok: PreTrainedTokenizerBase,
+        test: Dataset,
+        batch_size: int,  # taken for the Evaluation protocol; scoring generates nothing
     ) -> Iterator[dict[str, Any]]:
         for row in test:
             kwargs = row["chat_template_kwargs"]
