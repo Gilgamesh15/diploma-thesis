@@ -8,6 +8,7 @@ from transformers import PreTrainedModel, PreTrainedTokenizerBase
 
 from src.data.base import Thread
 from src.generation import ends_with_stop, generate, prompt_ids
+from src.utils import chunks
 
 
 def pick(threads: list[Thread], fraction: float, seed: int) -> list[Thread]:
@@ -26,29 +27,36 @@ def synthesize(
     tok: PreTrainedTokenizerBase,
     threads: list[Thread],
     seed: int,
+    batch_size: int,
     start: int = 0,
     max_new_tokens: int = 1024,
-) -> Iterator[dict[str, Any]]:
+) -> Iterator[list[dict[str, Any]]]:
     """One raw-distribution answer per thread from start on, written for the thread's own prompt."""
-    # each answer's seed depends only on its index, so a resumed run samples what an uninterrupted one would
-    for i, thread in enumerate(threads[start:], start):
-        torch.manual_seed(seed + i)
-        ids = generate(
+    # each batch's seed depends only on its first index, so a run resumed on a batch boundary samples what an uninterrupted one would
+    if start % batch_size:
+        raise ValueError(f"start must be a multiple of {batch_size}, got {start}")
+    for k, batch in chunks(threads, batch_size, start):
+        torch.manual_seed(seed + k)
+        answers = generate(
             model,
-            prompt_ids(tok, thread),
+            tok,
+            [prompt_ids(tok, t) for t in batch],
             max_new_tokens,
             do_sample=True,
             temperature=1.0,
             top_p=1.0,
             top_k=0,
         )
-        yield {
-            "id": thread["id"],
-            "response": tok.decode(ids, skip_special_tokens=True),
-            "n_tokens": len(ids),
-            "finish_reason": "stop" if ends_with_stop(ids, model) else "length",
-            "seed": seed + i,
-        }
+        yield [
+            {
+                "id": thread["id"],
+                "response": tok.decode(ids, skip_special_tokens=True),
+                "n_tokens": len(ids),
+                "finish_reason": "stop" if ends_with_stop(ids, model) else "length",
+                "seed": seed + k,
+            }
+            for thread, ids in zip(batch, answers, strict=True)
+        ]
 
 
 def replace_answers(threads: list[Thread], answers: dict[str, str]) -> list[Thread]:

@@ -13,6 +13,7 @@ from transformers import (
 )
 from trl import SFTConfig, SFTTrainer
 
+from src.data.base import PAD_TOKEN
 from src.utils import device
 
 
@@ -37,7 +38,8 @@ def train_lora(
     set_seed(seed)
 
     tok = AutoTokenizer.from_pretrained(model_id)
-    tok.pad_token = "<|finetune_right_pad_id|>"  # never eos: the collator would mask <|eot_id|> out of the loss
+    # never eos: the collator would mask <|eot_id|> out of the loss
+    tok.pad_token = PAD_TOKEN
     tok.padding_side = "right"
 
     peft_config = LoraConfig(

@@ -8,6 +8,7 @@ from peft import PeftModel
 from transformers import PreTrainedTokenizerBase
 
 from src.generation import ends_with_stop, generate, prompt_ids
+from src.utils import chunks
 
 
 @dataclass(frozen=True)
@@ -20,23 +21,30 @@ class Diversity:
     seed: int = 42
 
     def run(
-        self, model: PeftModel, tok: PreTrainedTokenizerBase, test: Dataset
+        self,
+        model: PeftModel,
+        tok: PreTrainedTokenizerBase,
+        test: Dataset,
+        batch_size: int,
     ) -> Iterator[dict[str, Any]]:
-        for row in test.select(range(min(self.n_prompts, len(test)))):
-            torch.manual_seed(self.seed)
-            ids = generate(
+        rows = list(test.select(range(min(self.n_prompts, len(test)))))
+        for k, batch in chunks(rows, batch_size):
+            torch.manual_seed(self.seed + k)
+            answers = generate(
                 model,
-                prompt_ids(tok, row),
+                tok,
+                [prompt_ids(tok, row) for row in batch],
                 self.max_new_tokens,
                 do_sample=True,
                 temperature=1.0,
                 top_p=1.0,
                 top_k=0,
             )
-            yield {
-                "id": row["id"],
-                "response": tok.decode(ids, skip_special_tokens=True),
-                "n_tokens": len(ids),
-                "finish_reason": "stop" if ends_with_stop(ids, model) else "length",
-                "seed": self.seed,
-            }
+            for row, ids in zip(batch, answers, strict=True):
+                yield {
+                    "id": row["id"],
+                    "response": tok.decode(ids, skip_special_tokens=True),
+                    "n_tokens": len(ids),
+                    "finish_reason": "stop" if ends_with_stop(ids, model) else "length",
+                    "seed": self.seed + k,
+                }

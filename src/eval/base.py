@@ -13,5 +13,11 @@ class Evaluation(Protocol):
     def name(self) -> str: ...
 
     def run(
-        self, model: PeftModel, tok: PreTrainedTokenizerBase, test: Dataset
-    ) -> Iterator[dict[str, Any]]: ...
+        self,
+        model: PeftModel,
+        tok: PreTrainedTokenizerBase,
+        test: Dataset,
+        batch_size: int,
+    ) -> Iterator[dict[str, Any]]:
+        """batch_size is the number of prompts per model.generate call."""
+        ...

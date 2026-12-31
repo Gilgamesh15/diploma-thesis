@@ -18,10 +18,17 @@ class IFEval:
     name: ClassVar[str] = "ifeval"
 
     def run(
-        self, model: PeftModel, tok: PreTrainedTokenizerBase, test: Dataset
+        self,
+        model: PeftModel,
+        tok: PreTrainedTokenizerBase,
+        test: Dataset,
+        batch_size: int,
     ) -> Iterator[dict[str, Any]]:
         lm = HFLM(
-            pretrained=model, tokenizer=tok, chat_template_args=CHAT_TEMPLATE_KWARGS
+            pretrained=model,
+            tokenizer=tok,
+            batch_size=batch_size,
+            chat_template_args=CHAT_TEMPLATE_KWARGS,
         )
         results = lm_eval.simple_evaluate(
             model=lm,
