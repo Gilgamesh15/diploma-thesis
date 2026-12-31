@@ -1,4 +1,3 @@
-import functools
 import json
 from collections.abc import Callable, Iterable
 from pathlib import Path
@@ -43,10 +42,6 @@ def drop_partial_line(path: Path) -> None:
     path.write_text("".join(line for line in lines if line.endswith("\n")))
 
 
-def pipe(*fns: Callable[[Any], Any]) -> Callable[[Any], Any]:
-    return lambda x: functools.reduce(lambda acc, f: f(acc), fns, x)
-
-
 def first[T](items: list[T], n: int = 1) -> list[T]:
     return items[:n]
 
@@ -74,10 +69,3 @@ def none_on[**P, R](
 
 def starts_with[T](items: list[T], prefix: list[T]) -> bool:
     return items[: len(prefix)] == prefix
-
-
-def rstrip[T](items: list[T], pred: Callable[[T], bool]) -> list[T]:
-    end = len(items)
-    while end and pred(items[end - 1]):
-        end -= 1
-    return items[:end]
