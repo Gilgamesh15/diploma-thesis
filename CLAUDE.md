@@ -47,3 +47,32 @@ finds it overcomplicated: use it as a source of facts and decisions, never copy 
 - `uv init` inside this repo attaches the project to the parent workspace: use `--no-workspace`.
 - Token: `HF_TOKEN` in a git-ignored `.env` (`uv run --env-file .env ...`), or `hf auth login`.
 - Code so far: `src/train/train_lora.py` (loads oasst1). Planned: `notebooks/explore_oasst1.ipynb`.
+
+## GPU machine (`ssh gpu`)
+
+A Windows desktop on the home LAN, reached from the Mac over SSH. Connection was set up and tested
+on 2026-12-31; the repo is not on it yet.
+
+- Access: `ssh gpu` (alias in `~/.ssh/config`: host `desktop-loo09tl`, user `mic`, key
+  `~/.ssh/gpu_ed25519`, no password). The name resolves via the router; the IP is `192.168.0.102`
+  from DHCP with no reservation, so use the name. `mic` is an admin, so the public key lives in
+  `C:\ProgramData\ssh\administrators_authorized_keys`, not `~\.ssh\authorized_keys`. SSH sessions
+  are elevated. `sftp gpu`/`scp` work (home `C:\Users\mic`).
+- Hardware: RTX 3070 8 GB VRAM (~0.9 GB taken by the desktop when someone is logged in), driver
+  610.88 (Windows Update changes it), i7-5820K, 16 GB RAM, C: ~577 GB free, D: ~305 GB free.
+  Windows 10 Home 19045, Polish locale. Wired Ethernet only (no Wi-Fi card). Has internet
+  (huggingface.co, pypi.org reachable).
+- Survives reboot: sshd starts on boot and key login plus `nvidia-smi` work before anyone logs in at
+  the screen. Sleep on AC is off (`powercfg` standby-timeout-ac 0). Reboots may install updates and
+  take minutes.
+- Long jobs: anything started inside an SSH session dies when it disconnects (`Start-Process`
+  included). Launch via WMI instead, which survives and works with no one logged in:
+  `Invoke-CimMethod Win32_Process -MethodName Create -Arguments @{CommandLine='cmd /c ... > log.txt 2>&1'}`.
+  A scheduled task without a stored password only runs while `mic` is logged in at the screen.
+- Gotchas: the remote shell is `cmd.exe`; run PowerShell scripts as
+  `ssh gpu "powershell -NoProfile -Command -" < script.ps1`. Name groups by SID (`*S-1-5-32-544`),
+  since names are Polish. `wsl` prints UTF-16. In Warp, open interactive sessions with
+  `command ssh gpu`: Warp's SSH wrapper sends Unix `export` lines that break `cmd.exe`.
+- Not installed (next step's scope): git, uv, a real Python (`python` is the Microsoft Store stub),
+  CUDA toolkit. WSL is present but its state is unknown. Open questions: native Windows vs WSL for
+  the pipeline, and whether 8 GB VRAM fits 3B LoRA at bf16 or only 1B.
