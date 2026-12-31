@@ -48,6 +48,18 @@ TrainSize = Annotated[
         envvar="TRAIN_SIZE", min=1, help="most training rows any one adapter gets"
     ),
 ]
+BatchSize = Annotated[
+    int,
+    typer.Option(envvar="BATCH_SIZE", min=1, help="training rows per forward pass"),
+]
+GradientAccumulationSteps = Annotated[
+    int,
+    typer.Option(
+        envvar="GRADIENT_ACCUMULATION_STEPS",
+        min=1,
+        help="forward passes per optimizer step",
+    ),
+]
 GeneralDataset = Annotated[str, typer.Option(envvar="GENERAL_DATASET")]
 CodeDataset = Annotated[str, typer.Option(envvar="CODE_DATASET")]
 GeneralEvaluations = Annotated[
@@ -104,6 +116,9 @@ def is_valid_config_shape(config: Any) -> bool:
             has_key(config, "test_fraction") and is_number(config["test_fraction"]),
             has_key(config, "split_seed") and is_int(config["split_seed"]),
             has_key(config, "train_size") and is_int(config["train_size"]),
+            has_key(config, "batch_size") and is_int(config["batch_size"]),
+            has_key(config, "gradient_accumulation_steps")
+            and is_int(config["gradient_accumulation_steps"]),
             has_key(config, "seed") and is_int(config["seed"]),
             has_key(config, "data_seed") and is_int(config["data_seed"]),
             has_key(config, "subsample_seed") and is_int(config["subsample_seed"]),
@@ -135,6 +150,8 @@ def get_shared_settings(
     test_fraction: float,
     split_seed: int,
     train_size: int,
+    batch_size: int,
+    gradient_accumulation_steps: int,
 ) -> Config:
     """The settings every run of the experiment has in common."""
     return {
@@ -143,6 +160,8 @@ def get_shared_settings(
         "test_fraction": test_fraction,
         "split_seed": split_seed,
         "train_size": train_size,
+        "batch_size": batch_size,
+        "gradient_accumulation_steps": gradient_accumulation_steps,
     }
 
 

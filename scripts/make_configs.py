@@ -8,10 +8,12 @@ import yaml
 
 from utils import (
     BIN_DIR,
+    BatchSize,
     CodeDataset,
     CodeEvaluations,
     GeneralDataset,
     GeneralEvaluations,
+    GradientAccumulationSteps,
     ModelId,
     Quantize,
     Regime,
@@ -43,6 +45,8 @@ def main(
     test_fraction: TestFraction,
     split_seed: SplitSeed,
     train_size: TrainSize,
+    batch_size: BatchSize,
+    gradient_accumulation_steps: GradientAccumulationSteps,
     general_dataset: GeneralDataset,
     code_dataset: CodeDataset,
     general_evaluations: GeneralEvaluations,
@@ -79,7 +83,13 @@ def main(
         general_dataset, code_dataset, general_evaluations, code_evaluations
     )
     shared = get_shared_settings(
-        model_id, quantize, test_fraction, split_seed, train_size
+        model_id,
+        quantize,
+        test_fraction,
+        split_seed,
+        train_size,
+        batch_size,
+        gradient_accumulation_steps,
     )
     written = 0
     for run_task, run_percent, run_seed in dose_runs(task, seed, percent):

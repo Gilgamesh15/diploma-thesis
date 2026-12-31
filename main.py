@@ -26,6 +26,8 @@ SHARED_WITH_GEN_0_RUN = (
     "train_size",
     "seed",
     "data_seed",
+    "batch_size",
+    "gradient_accumulation_steps",
 )
 
 
@@ -145,6 +147,8 @@ def _train_and_evaluate(
             gen_dir / "checkpoints",
             cfg["model_id"],
             cfg["quantize"],
+            cfg["batch_size"],
+            cfg["gradient_accumulation_steps"],
         )
         save_lora(model, adapter)
 
