@@ -1,6 +1,6 @@
 import gc
 import json
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import Any
 
@@ -53,12 +53,24 @@ def free_gpu_memory() -> None:
     torch.cuda.empty_cache()
 
 
-def chunks[T](
-    items: list[T], size: int, start: int = 0
-) -> Iterator[tuple[int, list[T]]]:
-    """Consecutive pieces of size items from start on, each with the index of its first item."""
-    for k in range(start, len(items), size):
-        yield k, items[k : k + size]
+def batches_while[T, S](
+    items: Iterable[T],
+    initial: S,
+    add: Callable[[S, T], S],
+    fits: Callable[[S], bool],
+) -> list[list[T]]:
+    """Consecutive items gathered into a batch while the batch's state still fits; an item that fits nowhere gets a batch of its own."""
+    batches: list[list[T]] = []
+    state = initial
+    for item in items:
+        grown = add(state, item)
+        if batches and fits(grown):
+            batches[-1].append(item)
+            state = grown
+        else:
+            batches.append([item])
+            state = add(initial, item)
+    return batches
 
 
 def only[T](items: list[T]) -> T | None:

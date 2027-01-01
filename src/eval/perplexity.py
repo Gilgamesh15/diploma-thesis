@@ -23,7 +23,8 @@ class Perplexity:
         model: PeftModel,
         tok: PreTrainedTokenizerBase,
         test: Dataset,
-        batch_size: int,  # taken for the Evaluation protocol; scoring generates nothing
+        token_budget: int,
+        ifeval_batch_size: int,
     ) -> Iterator[dict[str, Any]]:
         for row in test:
             kwargs = row["chat_template_kwargs"]

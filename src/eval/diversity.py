@@ -7,8 +7,7 @@ from datasets import Dataset
 from peft import PeftModel
 from transformers import PreTrainedTokenizerBase
 
-from src.generation import ends_with_stop, generate, prompt_ids
-from src.utils import chunks
+from src.generation import ends_with_stop, generate, prompt_ids, token_batches
 
 
 @dataclass(frozen=True)
@@ -25,24 +24,31 @@ class Diversity:
         model: PeftModel,
         tok: PreTrainedTokenizerBase,
         test: Dataset,
-        batch_size: int,
+        token_budget: int,
+        ifeval_batch_size: int,  # taken for the Evaluation protocol; only IFEval uses it
     ) -> Iterator[dict[str, Any]]:
         rows = list(test.select(range(min(self.n_prompts, len(test)))))
-        for k, batch in chunks(rows, batch_size):
+        prompts = [prompt_ids(tok, row) for row in rows]
+        batches = token_batches(prompts, self.max_new_tokens, token_budget)
+        prompt_batches = [[prompt for _, prompt in batch] for batch in batches]
+        index_batches = [[i for i, _ in batch] for batch in batches]
+        for k, (batch_prompts, batch_indices) in enumerate(
+            zip(prompt_batches, index_batches, strict=True)
+        ):
             torch.manual_seed(self.seed + k)
             answers = generate(
                 model,
                 tok,
-                [prompt_ids(tok, row) for row in batch],
+                batch_prompts,
                 self.max_new_tokens,
                 do_sample=True,
                 temperature=1.0,
                 top_p=1.0,
                 top_k=0,
             )
-            for row, ids in zip(batch, answers, strict=True):
+            for i, ids in zip(batch_indices, answers, strict=True):
                 yield {
-                    "id": row["id"],
+                    "id": rows[i]["id"],
                     "response": tok.decode(ids, skip_special_tokens=True),
                     "n_tokens": len(ids),
                     "finish_reason": "stop" if ends_with_stop(ids, model) else "length",

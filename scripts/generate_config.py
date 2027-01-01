@@ -12,8 +12,9 @@ from utils import (
     CodeEvaluations,
     GeneralDataset,
     GeneralEvaluations,
-    GenerationBatchSize,
+    GenerationTokenBudget,
     GradientAccumulationSteps,
+    IfevalBatchSize,
     ModelId,
     Quantize,
     Regime,
@@ -59,7 +60,8 @@ def main(
     train_size: TrainSize,
     batch_size: BatchSize,
     gradient_accumulation_steps: GradientAccumulationSteps,
-    generation_batch_size: GenerationBatchSize,
+    generation_token_budget: GenerationTokenBudget,
+    ifeval_batch_size: IfevalBatchSize,
     general_dataset: GeneralDataset,
     code_dataset: CodeDataset,
     general_evaluations: GeneralEvaluations,
@@ -104,7 +106,8 @@ def main(
         train_size,
         batch_size,
         gradient_accumulation_steps,
-        generation_batch_size,
+        generation_token_budget,
+        ifeval_batch_size,
     )
     config = (
         get_recursion_config_dict(

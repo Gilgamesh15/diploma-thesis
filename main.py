@@ -9,7 +9,13 @@ from transformers import AutoTokenizer, PreTrainedTokenizerBase
 from src.config import load_yaml
 from src.data.base import PAD_TOKEN, Thread, to_prompt_completion
 from src.data.registry import DATASETS
-from src.data.synthetic import pick, replace_answers, subsample, synthesize
+from src.data.synthetic import (
+    pick,
+    replace_answers,
+    subsample,
+    synthesis_batches,
+    synthesize,
+)
 from src.data.utils import split
 from src.eval.registry import EVALUATIONS
 from src.train.train_lora import load_base, load_lora, save_lora, train_lora
@@ -35,7 +41,7 @@ SHARED_WITH_GEN_0_RUN = (
     "data_seed",
     "batch_size",
     "gradient_accumulation_steps",
-    "generation_batch_size",
+    "generation_token_budget",
 )
 
 
@@ -101,7 +107,14 @@ def _synthetic_answers(
     partial.touch()
     drop_partial_line(partial)
     done = read_jsonl(partial)
-    if [a["id"] for a in done] != [t["id"] for t in prompts[: len(done)]]:
+    batches = synthesis_batches(tok, prompts, cfg["generation_token_budget"])
+    # the file holds the answers in batch order, not prompt order
+    in_batch_order = [
+        prompts[original_index]["id"]
+        for batch in batches
+        for original_index, _ in batch
+    ]
+    if [a["id"] for a in done] != in_batch_order[: len(done)]:
         raise ValueError(f"{partial} was written for other prompts; delete it")
 
     if len(done) < len(prompts):
@@ -116,8 +129,8 @@ def _synthetic_answers(
                 generator.eval(),
                 tok,
                 prompts,
+                batches,
                 cfg["seed"],
-                cfg["generation_batch_size"],
                 start=len(done),
             ),
         )
@@ -180,7 +193,13 @@ def _train_and_evaluate(
     for name in pending:
         write_jsonl(
             raw_dir / f"{name}.jsonl",
-            EVALUATIONS[name].run(lora, tok, test, cfg["generation_batch_size"]),
+            EVALUATIONS[name].run(
+                lora,
+                tok,
+                test,
+                cfg["generation_token_budget"],
+                cfg["ifeval_batch_size"],
+            ),
         )
 
 
