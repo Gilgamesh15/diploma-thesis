@@ -12,11 +12,36 @@ finds it overcomplicated: use it as a source of facts and decisions, never copy 
 - Don't write or edit the user's code unless asked. For "how do I" questions, explain and let the
   user type it.
 - When an answer comes from the reference, cite it (`../path:line`).
-- Don't reopen decisions settled in `../docs/decisions.md`.
+- Don't reopen decisions settled in `docs/decisions.md`.
+
+## Decisions log (`docs/decisions.md`)
+
+Git-ignored, local only. It is the journey the thesis is written from, so log as you go: when
+something passes any test below, add or update its entry in the same turn.
+
+- Rerun: without it, someone repeating the experiment from the thesis text alone would get other
+  numbers or could not run it (model, precision, data and split, hyperparameters, seeds,
+  generation/eval settings, hardware, library versions, step order).
+- Reviewer: the supervisor could ask "why this and not X?" (record the choice, X and why).
+- Fork: two or more real options and one was chosen, or something was deferred or cut.
+- Problem: something blocked, broke or surprised and the fix changed the setup, plan, schedule or
+  limits; dead ends too, with why they were dropped.
+- Constraint: a discovered fact that bounds the design (VRAM, quotas, licences, GPU time), or a
+  bug that invalidates results already produced.
+
+Not logged: function/file names and layout, refactors, code style, agent and terminal tooling,
+git/PR mechanics, typos, bugs whose fix leaves the experiment's conditions unchanged.
+Borderline: "if this were undone, would any number or sentence in the thesis change?" Yes or
+unsure means log it.
+
+Format: English, `## YYYY-MM-DD: title`, **Decision / Rejected / Why** or **Problem / Fix /
+Consequence**, newest first. Read the file before editing; extend an existing entry rather than
+duplicate. Changed decisions stay: mark "Supersedes" / "Superseded by", never delete. Only
+what the session or a source read in it shows; mark the rest **UNVERIFIED**.
 
 ## Reference map (parent repo)
 
-- `../docs/`: `README.md`, `decisions.md` (every choice + rejected alternatives),
+- `../docs/`: `README.md`, `decisions.md` (copied into `docs/decisions.md`, which supersedes it),
   `experimental-design.md`, `thesis-outline.md`, `research/{datasets,tooling,benchmarks,literature,agh-requirements}.md`
 - `../src/degradation/`: pipeline. LoRA training: `train/train_lora.py` (`train()`); oasst1 prep:
   `data/organic.py`
@@ -27,7 +52,7 @@ finds it overcomplicated: use it as a source of facts and decisions, never copy 
 
 - Model: `meta-llama/Llama-3.2-3B-Instruct`; on the Mac use 1B Instruct, no quantization. Gated,
   so it needs `HF_TOKEN`.
-- Training: HF `peft` + `trl` `SFTTrainer`. Unsloth and mlx-lm were rejected (`../docs/decisions.md`).
+- Training: HF `peft` + `trl` `SFTTrainer`. Unsloth and mlx-lm were rejected (`docs/decisions.md`).
 - Data (general task): `databricks/databricks-dolly-15k`, single-turn and human-written, no
   length filter; the user turn is `instruction` plus `context` when present. Replaced oasst1
   because its multi-turn threads stop matching once the answers are regenerated, and the collapse
