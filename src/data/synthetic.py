@@ -30,9 +30,17 @@ def subsample(threads: list[Thread], n: int, seed: str) -> list[Thread]:
 
 
 def synthesis_batches(
-    tok: PreTrainedTokenizerBase, threads: list[Thread], budget: int
+    tok: PreTrainedTokenizerBase,
+    threads: list[Thread],
+    budget: int,
+    candidates_per_prompt: int,
 ) -> list[list[tuple[int, list[int]]]]:
-    return token_batches([prompt_ids(tok, t) for t in threads], MAX_NEW_TOKENS, budget)
+    return token_batches(
+        [prompt_ids(tok, t) for t in threads],
+        MAX_NEW_TOKENS,
+        budget,
+        candidates_per_prompt,
+    )
 
 
 def synthesize(
@@ -41,11 +49,16 @@ def synthesize(
     threads: list[Thread],
     batches: list[list[tuple[int, list[int]]]],
     seed: int,
+    temperature: float,
+    top_p: float,
+    candidates_per_prompt: int,
     start: int = 0,
 ) -> Iterator[list[dict[str, Any]]]:
-    """One raw-distribution answer per thread, batch by batch from the one that begins at start, written for the thread's own prompt."""
+    """candidates_per_prompt answers per thread, each written for the thread's own prompt and sampled at the given temperature and top_p; batch by batch, from the batch whose first record is number start."""
     # each batch's seed depends only on its place in batches, so a run resumed on a batch boundary samples what an uninterrupted one would
-    boundaries = list(accumulate((len(b) for b in batches), initial=0))
+    boundaries = list(
+        accumulate((len(b) * candidates_per_prompt for b in batches), initial=0)
+    )
     if start not in boundaries:
         raise ValueError(f"start must be on a batch boundary, got {start}")
     prompt_batches = [[prompt for _, prompt in batch] for batch in batches]
@@ -58,9 +71,10 @@ def synthesize(
             prompt_batches[k],
             MAX_NEW_TOKENS,
             do_sample=True,
-            temperature=1.0,
-            top_p=1.0,
+            temperature=temperature,
+            top_p=top_p,
             top_k=0,
+            num_return_sequences=candidates_per_prompt,
         )
         yield [
             {
@@ -69,9 +83,30 @@ def synthesize(
                 "n_tokens": len(ids),
                 "finish_reason": "stop" if ends_with_stop(ids, model) else "length",
                 "seed": seed + k,
+                "candidate": candidate,
             }
-            for i, ids in zip(index_batches[k], answers, strict=True)
+            # generate returns a prompt's answers next to each other
+            for (i, candidate), ids in zip(
+                _each_answer(index_batches[k], candidates_per_prompt),
+                answers,
+                strict=True,
+            )
         ]
+
+
+def _each_answer(
+    indices: list[int], candidates_per_prompt: int
+) -> list[tuple[int, int]]:
+    """(thread index, candidate) for every answer of a batch, in the order generate returns them."""
+    return [(i, c) for i in indices for c in range(candidates_per_prompt)]
+
+
+def answered_threads(
+    threads: list[Thread], records: list[dict[str, Any]]
+) -> list[Thread]:
+    """One thread per record, in record order: the record's prompt with the record's answer."""
+    by_id = {t["id"]: t for t in threads}
+    return [_with_answer(by_id[r["id"]], r["response"]) for r in records]
 
 
 def replace_answers(threads: list[Thread], answers: dict[str, str]) -> list[Thread]:

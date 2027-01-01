@@ -19,7 +19,10 @@ def prompt_ids(tok: PreTrainedTokenizerBase, thread: Thread) -> list[int]:
 
 
 def token_batches(
-    prompts: list[list[int]], max_new_tokens: int, budget: int
+    prompts: list[list[int]],
+    max_new_tokens: int,
+    budget: int,
+    answers_per_prompt: int = 1,
 ) -> list[list[tuple[int, list[int]]]]:
     """(original index, prompt) pairs, shortest prompt first, in batches of at most budget tokens; a prompt over the budget alone gets a batch of its own."""
     indexed = list(enumerate(prompts))
@@ -35,7 +38,8 @@ def token_batches(
     def fits(state: tuple[int, int]) -> bool:
         rows, width = state
         # every row keeps its KV cache until the batch's longest answer stops, so a row costs up to its padded prompt plus max_new_tokens
-        return rows * width <= budget
+        # each of a prompt's answers is a row of its own in the KV cache
+        return rows * answers_per_prompt * width <= budget
 
     return batches_while(shortest_first, (0, 0), add, fits)
 
