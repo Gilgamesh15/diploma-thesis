@@ -181,6 +181,11 @@ def get_config_name(task: Task, percent: int, seed: int) -> str:
     return f"{task}-f{percent}-g0-s{seed}.yaml"
 
 
+def get_base_config_name(task: Task, seed: int) -> str:
+    """The config of the untrained base model's evaluation, the reference every adapter is compared to."""
+    return f"{task}-base-s{seed}.yaml"
+
+
 # "recursion" sorts after "f", so a run in name order trains each gen_0_run before the recursions on it
 def get_recursion_config_name(
     task: Task, regime: Regime, generations: int, seed: int
