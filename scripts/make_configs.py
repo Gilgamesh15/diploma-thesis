@@ -28,6 +28,7 @@ from utils import (
     TrainSize,
     dir_entries,
     dose_runs,
+    get_base_config_name,
     get_config_dict,
     get_config_name,
     get_filter_entry,
@@ -125,6 +126,13 @@ def main(
         candidates_per_prompt,
     )
     written = 0
+    for run_task in task:
+        for run_seed in seed:
+            dataset, evaluations = settings[run_task]
+            run_config = get_config_dict(0, run_seed, dataset, evaluations, shared)
+            run_path = BIN_DIR / get_base_config_name(run_task, run_seed)
+            run_path.write_text(yaml.safe_dump(run_config))
+            written += 1
     for run_task, run_percent, run_seed in dose_runs(task, seed, percent):
         dataset, evaluations = settings[run_task]
         run_config = get_config_dict(

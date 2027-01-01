@@ -55,7 +55,9 @@ what the session or a source read in it shows; mark the rest **UNVERIFIED**.
   length filter; the user turn is `instruction` plus `context` when present. Replaced oasst1
   because its multi-turn threads stop matching once the answers are regenerated, and the collapse
   papers train on single-turn data; twin study: Schaffelder & Gatt (`../docs/research/literature.md:728`).
-  Split train/test by row.
+  Split train/test by row. Every adapter of both tasks trains on `TRAIN_SIZE=4000` rows (synthesis
+  time; `docs/decisions.md`, 2027-01-01). The untrained base model is evaluated as the reference
+  (`evaluate_base.py`, `{task}-base-s{seed}` configs).
 - LoRA: r=16, alpha=32, dropout 0.05, q/k/v/o/gate/up/down, lr 2e-4, cosine, 10% warmup, 3 epochs,
   loss on the final answer only (TRL prompt/completion rows, `completion_only_loss=True`), pad token `<|finetune_right_pad_id|>` (not eos), chat template date
   pinned to "26 Jul 2024".
