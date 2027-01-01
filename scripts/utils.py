@@ -4,6 +4,7 @@ from pathlib import Path
 from typing import Annotated, Any
 
 import typer
+import yaml
 
 type Config = dict[str, Any]
 
@@ -74,6 +75,20 @@ IfevalBatchSize = Annotated[
         envvar="IFEVAL_BATCH_SIZE", min=1, help="prompts per batch in lm-eval's IFEval"
     ),
 ]
+Temperature = Annotated[
+    float,
+    typer.Option(envvar="TEMPERATURE", min=0, help="sampling temperature of synthesis"),
+]
+TopP = Annotated[
+    float,
+    typer.Option(envvar="TOP_P", min=0, max=1, help="nucleus share kept in synthesis"),
+]
+CandidatesPerPrompt = Annotated[
+    int,
+    typer.Option(
+        envvar="CANDIDATES_PER_PROMPT", min=1, help="answers synthesized per prompt"
+    ),
+]
 GeneralDataset = Annotated[str, typer.Option(envvar="GENERAL_DATASET")]
 CodeDataset = Annotated[str, typer.Option(envvar="CODE_DATASET")]
 GeneralEvaluations = Annotated[
@@ -117,6 +132,10 @@ def is_regime(value: Any) -> bool:
     return value in set(Regime)
 
 
+def is_filter_entry(value: Any) -> bool:
+    return is_dict(value) and has_key(value, "name") and is_str(value["name"])
+
+
 def is_recursive(config: Config) -> bool:
     return config.get("generations", 0) > 0
 
@@ -142,6 +161,13 @@ def is_valid_config_shape(config: Any) -> bool:
             has_key(config, "subsample_seed") and is_int(config["subsample_seed"]),
             has_key(config, "synthetic_fraction")
             and is_number(config["synthetic_fraction"]),
+            has_key(config, "temperature") and is_number(config["temperature"]),
+            has_key(config, "top_p") and is_number(config["top_p"]),
+            has_key(config, "candidates_per_prompt")
+            and is_int(config["candidates_per_prompt"]),
+            has_key(config, "filters")
+            and is_list(config["filters"])
+            and all(is_filter_entry(f) for f in config["filters"]),
             has_key(config, "generations") and is_int(config["generations"]),
             has_key(config, "evaluations") and is_list(config["evaluations"]),
             not is_recursive(config)
@@ -162,6 +188,56 @@ def get_recursion_config_name(
     return f"{task}-recursion-{regime}-g{generations}-s{seed}.yaml"
 
 
+def parse_filter(spec: str) -> Config:
+    """A config's filter entry from "name:key=value,key=value"; each value is read as YAML, so 3 is an int and lowest a str."""
+    name, _, params = spec.partition(":")
+    pairs = [pair.split("=", 1) for pair in params.split(",") if pair]
+    return {"name": name, **{key: yaml.safe_load(value) for key, value in pairs}}
+
+
+# keys of a FILTERS entry that say which run the filter goes on; every other key is the filter's own
+RUN_KEYS = (
+    "task",
+    "percent",
+    "regime",
+    "candidates_per_prompt",
+    "temperature",
+    "top_p",
+)
+
+
+def get_run_settings(entry: Config) -> Config:
+    return {key: value for key, value in entry.items() if key in RUN_KEYS}
+
+
+def get_filter_entry(entry: Config) -> Config:
+    return {key: value for key, value in entry.items() if key not in RUN_KEYS}
+
+
+def has_one_run_kind(run: Config) -> bool:
+    # a filter goes either on a one-generation run at some percent or on a recursion with some regime
+    return has_key(run, "percent") != has_key(run, "regime")
+
+
+def get_filter_tag(entry: Config) -> str:
+    params = [f"{key}-{value}" for key, value in entry.items() if key != "name"]
+    return "_".join([entry["name"], *params])
+
+
+def get_sampled_config_name(
+    name: str, temperature: float, top_p: float, candidates_per_prompt: int
+) -> str:
+    """The name with its generation settings appended, so runs that differ only in them keep their own results folder."""
+    stem = name.removesuffix(".yaml")
+    return f"{stem}-t{temperature}-p{top_p}-c{candidates_per_prompt}.yaml"
+
+
+def get_filtered_config_name(name: str, filters: list[Config]) -> str:
+    """The plain run's name with its filters appended, so both runs keep their own results folder."""
+    stem = name.removesuffix(".yaml")
+    return f"{stem}-{'-'.join(get_filter_tag(f) for f in filters)}.yaml"
+
+
 def get_shared_settings(
     model_id: str,
     quantize: bool,
@@ -172,6 +248,9 @@ def get_shared_settings(
     gradient_accumulation_steps: int,
     generation_token_budget: int,
     ifeval_batch_size: int,
+    temperature: float,
+    top_p: float,
+    candidates_per_prompt: int,
 ) -> Config:
     """The settings every run of the experiment has in common."""
     return {
@@ -184,6 +263,9 @@ def get_shared_settings(
         "gradient_accumulation_steps": gradient_accumulation_steps,
         "generation_token_budget": generation_token_budget,
         "ifeval_batch_size": ifeval_batch_size,
+        "temperature": temperature,
+        "top_p": top_p,
+        "candidates_per_prompt": candidates_per_prompt,
     }
 
 
@@ -202,6 +284,7 @@ def get_config_dict(
         # the mixture-subsample seed is derived as 1000 + seed (../docs/experimental-design.md:41)
         "subsample_seed": 1000 + seed,
         "synthetic_fraction": percent / 100,
+        "filters": [],
         "generations": 0,
         "evaluations": evaluations,
     }
@@ -215,14 +298,25 @@ def get_recursion_config_dict(
     dataset: str,
     evaluations: list[str],
     shared: Config,
+    gen_0_run: str,
 ) -> Config:
-    """A run whose generation 0 is the f0 run of the same task and seed."""
+    """A run whose generation 0 is the run gen_0_run, an f0 run of the same task and seed."""
     return {
         **get_config_dict(0, seed, dataset, evaluations, shared),
         "generations": generations,
         "regime": str(regime),
-        "gen_0_run": Path(get_config_name(task, 0, seed)).stem,
+        "gen_0_run": gen_0_run,
     }
+
+
+def get_gen_0_run(task: Task, seed: int) -> str:
+    """The f0 run without its generation settings, which main.py ignores when it looks the run up."""
+    return Path(get_config_name(task, 0, seed)).stem
+
+
+def get_filtered_config_dict(config: Config, filters: list[Config]) -> Config:
+    """A dose or recursion run whose synthetic rows pass through the filters before training."""
+    return {**config, "filters": filters}
 
 
 def task_settings(

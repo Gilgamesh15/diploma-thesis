@@ -6,9 +6,9 @@ import torch
 import torch.nn.functional as F
 from datasets import Dataset
 from peft import PeftModel
-from transformers import PreTrainedTokenizerBase
+from transformers import PreTrainedModel, PreTrainedTokenizerBase
 
-from src.data.base import Message
+from src.data.base import Message, Thread
 from src.utils import starts_with
 
 
@@ -27,17 +27,28 @@ class Perplexity:
         ifeval_batch_size: int,
     ) -> Iterator[dict[str, Any]]:
         for row in test:
-            kwargs = row["chat_template_kwargs"]
-            prompt_ids = _token_ids(
-                tok, row["messages"][:-1], kwargs, add_generation_prompt=True
+            full_ids, start = answer_span(tok, row)
+            yield _record(
+                row["id"], full_ids[start:], answer_nll(model, full_ids, start)
             )
-            full_ids = _token_ids(
-                tok, row["messages"], kwargs, add_generation_prompt=False
-            )
-            start = _answer_start(prompt_ids, full_ids)
-            # logits at position i predict token i + 1, so the answer's first token is predicted from the prompt's last
-            nll = _nll(_logits(model, full_ids)[start - 1 : -1], full_ids[start:])
-            yield _record(row["id"], full_ids[start:], nll)
+
+
+def answer_span(tok: PreTrainedTokenizerBase, thread: Thread) -> tuple[list[int], int]:
+    """The thread's token ids and the index its final answer starts at."""
+    kwargs = thread["chat_template_kwargs"]
+    prompt_ids = _token_ids(
+        tok, thread["messages"][:-1], kwargs, add_generation_prompt=True
+    )
+    full_ids = _token_ids(tok, thread["messages"], kwargs, add_generation_prompt=False)
+    return full_ids, _answer_start(prompt_ids, full_ids)
+
+
+def answer_nll(
+    model: PeftModel | PreTrainedModel, full_ids: list[int], start: int
+) -> torch.Tensor:
+    """Per-token NLL of the answer that starts at start."""
+    # logits at position i predict token i + 1, so the answer's first token is predicted from the prompt's last
+    return _nll(_logits(model, full_ids)[start - 1 : -1], full_ids[start:])
 
 
 def _token_ids(
@@ -61,7 +72,7 @@ def _answer_start(prompt_ids: list[int], full_ids: list[int]) -> int:
     return len(prompt_ids)
 
 
-def _logits(model: PeftModel, ids: list[int]) -> torch.Tensor:
+def _logits(model: PeftModel | PreTrainedModel, ids: list[int]) -> torch.Tensor:
     with torch.no_grad():
         return model(input_ids=torch.tensor([ids], device=model.device)).logits[0]
 

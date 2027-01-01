@@ -12,5 +12,9 @@ seed: 1
 data_seed: 1
 subsample_seed: 1001
 synthetic_fraction: 0.0 # share of generation 0's answers replaced by base-model answers
+temperature: 1.0 # synthesis sampling; the grid samples the model's raw distribution
+top_p: 1.0
+candidates_per_prompt: 1 # answers synthesized per prompt
+filters: [] # dataset filters on each generation's synthetic rows before training, e.g. {name: perplexity, keep: lowest} (src/filters/registry.py)
 generations: 0 # recursive generations after generation 0; a recursion config's regime says what each trains on
 evaluations: [perplexity]
