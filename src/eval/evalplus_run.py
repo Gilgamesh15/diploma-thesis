@@ -13,8 +13,8 @@ from peft import PeftModel
 from transformers import PreTrainedTokenizerBase
 
 from src.data.base import CHAT_TEMPLATE_KWARGS
-from src.generation import generate
-from src.utils import chunks, only, write_jsonl
+from src.generation import generate, token_batches
+from src.utils import only, write_jsonl
 
 # keyed by the dataset name evalplus.evaluate takes
 _PROBLEMS: dict[str, Callable[[], dict[str, dict[str, Any]]]] = {
@@ -44,7 +44,8 @@ class Evalplus:
         model: PeftModel,
         tok: PreTrainedTokenizerBase,
         test: Dataset,
-        batch_size: int,
+        token_budget: int,
+        ifeval_batch_size: int,
     ) -> Iterator[dict[str, Any]]:
         problems = _PROBLEMS[self.dataset]()
         prompts = [
@@ -56,7 +57,7 @@ class Evalplus:
         responses = dict(
             zip(
                 problems,
-                _solve_all(model, tok, prompts, batch_size, self.max_new_tokens),
+                _solve_all(model, tok, prompts, token_budget, self.max_new_tokens),
                 strict=True,
             )
         )
@@ -79,14 +80,19 @@ def _solve_all(
     model: PeftModel,
     tok: PreTrainedTokenizerBase,
     prompts: list[list[int]],
-    batch_size: int,
+    budget: int,
     max_new_tokens: int,
 ) -> list[str]:
-    return [
-        answer
-        for _, batch in chunks(prompts, batch_size)
-        for answer in _solve(model, tok, batch, max_new_tokens)
-    ]
+    """One answer per prompt, in the order of prompts."""
+    batches = token_batches(prompts, max_new_tokens, budget)
+    prompt_batches = [[prompt for _, prompt in batch] for batch in batches]
+    index_batches = [[i for i, _ in batch] for batch in batches]
+    answers = [""] * len(prompts)
+    for batch_prompts, batch_indices in zip(prompt_batches, index_batches, strict=True):
+        batch_answers = _solve(model, tok, batch_prompts, max_new_tokens)
+        for i, answer in zip(batch_indices, batch_answers, strict=True):
+            answers[i] = answer
+    return answers
 
 
 def _solve(

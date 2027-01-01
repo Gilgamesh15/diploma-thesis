@@ -1,5 +1,6 @@
 import random
 from collections.abc import Iterator
+from itertools import accumulate
 from typing import Any
 
 import torch
@@ -7,8 +8,14 @@ from peft import PeftModel
 from transformers import PreTrainedModel, PreTrainedTokenizerBase
 
 from src.data.base import Thread
-from src.generation import ends_with_stop, generate, prompt_ids
-from src.utils import chunks
+from src.generation import (
+    ends_with_stop,
+    generate,
+    prompt_ids,
+    token_batches,
+)
+
+MAX_NEW_TOKENS = 1024
 
 
 def pick(threads: list[Thread], fraction: float, seed: int) -> list[Thread]:
@@ -22,26 +29,34 @@ def subsample(threads: list[Thread], n: int, seed: str) -> list[Thread]:
     return random.Random(seed).sample(threads, n)
 
 
+def synthesis_batches(
+    tok: PreTrainedTokenizerBase, threads: list[Thread], budget: int
+) -> list[list[tuple[int, list[int]]]]:
+    return token_batches([prompt_ids(tok, t) for t in threads], MAX_NEW_TOKENS, budget)
+
+
 def synthesize(
     model: PeftModel | PreTrainedModel,
     tok: PreTrainedTokenizerBase,
     threads: list[Thread],
+    batches: list[list[tuple[int, list[int]]]],
     seed: int,
-    batch_size: int,
     start: int = 0,
-    max_new_tokens: int = 1024,
 ) -> Iterator[list[dict[str, Any]]]:
-    """One raw-distribution answer per thread from start on, written for the thread's own prompt."""
-    # each batch's seed depends only on its first index, so a run resumed on a batch boundary samples what an uninterrupted one would
-    if start % batch_size:
-        raise ValueError(f"start must be a multiple of {batch_size}, got {start}")
-    for k, batch in chunks(threads, batch_size, start):
+    """One raw-distribution answer per thread, batch by batch from the one that begins at start, written for the thread's own prompt."""
+    # each batch's seed depends only on its place in batches, so a run resumed on a batch boundary samples what an uninterrupted one would
+    boundaries = list(accumulate((len(b) for b in batches), initial=0))
+    if start not in boundaries:
+        raise ValueError(f"start must be on a batch boundary, got {start}")
+    prompt_batches = [[prompt for _, prompt in batch] for batch in batches]
+    index_batches = [[i for i, _ in batch] for batch in batches]
+    for k in range(boundaries.index(start), len(batches)):
         torch.manual_seed(seed + k)
         answers = generate(
             model,
             tok,
-            [prompt_ids(tok, t) for t in batch],
-            max_new_tokens,
+            prompt_batches[k],
+            MAX_NEW_TOKENS,
             do_sample=True,
             temperature=1.0,
             top_p=1.0,
@@ -49,13 +64,13 @@ def synthesize(
         )
         yield [
             {
-                "id": thread["id"],
+                "id": threads[i]["id"],
                 "response": tok.decode(ids, skip_special_tokens=True),
                 "n_tokens": len(ids),
                 "finish_reason": "stop" if ends_with_stop(ids, model) else "length",
                 "seed": seed + k,
             }
-            for thread, ids in zip(batch, answers, strict=True)
+            for i, ids in zip(index_batches[k], answers, strict=True)
         ]
 
 

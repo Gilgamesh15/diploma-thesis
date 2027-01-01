@@ -6,7 +6,8 @@ split_seed: 42
 train_size: 13510
 batch_size: 4
 gradient_accumulation_steps: 4
-generation_batch_size: 16
+generation_token_budget: 28672
+ifeval_batch_size: 16
 seed: 1
 data_seed: 1
 subsample_seed: 1001

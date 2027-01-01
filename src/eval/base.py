@@ -17,7 +17,8 @@ class Evaluation(Protocol):
         model: PeftModel,
         tok: PreTrainedTokenizerBase,
         test: Dataset,
-        batch_size: int,
+        token_budget: int,
+        ifeval_batch_size: int,
     ) -> Iterator[dict[str, Any]]:
-        """batch_size is the number of prompts per model.generate call."""
+        """token_budget caps the tokens per model.generate call; ifeval_batch_size is the prompts per batch in lm-eval, which builds its own batches."""
         ...

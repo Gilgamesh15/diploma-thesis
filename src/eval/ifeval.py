@@ -22,12 +22,13 @@ class IFEval:
         model: PeftModel,
         tok: PreTrainedTokenizerBase,
         test: Dataset,
-        batch_size: int,
+        token_budget: int,
+        ifeval_batch_size: int,
     ) -> Iterator[dict[str, Any]]:
         lm = HFLM(
             pretrained=model,
             tokenizer=tok,
-            batch_size=batch_size,
+            batch_size=ifeval_batch_size,
             chat_template_args=CHAT_TEMPLATE_KWARGS,
         )
         results = lm_eval.simple_evaluate(

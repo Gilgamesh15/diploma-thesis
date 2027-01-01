@@ -5,6 +5,7 @@ from peft import PeftModel
 from transformers import PreTrainedModel, PreTrainedTokenizerBase
 
 from src.data.base import Thread
+from src.utils import batches_while
 
 
 def prompt_ids(tok: PreTrainedTokenizerBase, thread: Thread) -> list[int]:
@@ -15,6 +16,28 @@ def prompt_ids(tok: PreTrainedTokenizerBase, thread: Thread) -> list[int]:
         add_generation_prompt=True,
         **thread["chat_template_kwargs"],
     )["input_ids"]
+
+
+def token_batches(
+    prompts: list[list[int]], max_new_tokens: int, budget: int
+) -> list[list[tuple[int, list[int]]]]:
+    """(original index, prompt) pairs, shortest prompt first, in batches of at most budget tokens; a prompt over the budget alone gets a batch of its own."""
+    indexed = list(enumerate(prompts))
+    shortest_first = sorted(indexed, key=lambda pair: len(pair[1]))
+
+    # a batch's state is (rows, width)
+    def add(state: tuple[int, int], pair: tuple[int, list[int]]) -> tuple[int, int]:
+        rows, _ = state
+        _, prompt = pair
+        # in ascending order the prompt being added is the batch's longest, so it sets the padded width
+        return rows + 1, len(prompt) + max_new_tokens
+
+    def fits(state: tuple[int, int]) -> bool:
+        rows, width = state
+        # every row keeps its KV cache until the batch's longest answer stops, so a row costs up to its padded prompt plus max_new_tokens
+        return rows * width <= budget
+
+    return batches_while(shortest_first, (0, 0), add, fits)
 
 
 def generate(
